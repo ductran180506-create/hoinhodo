@@ -1,4 +1,5 @@
 import { runSqlJson, sqlText } from '@/backend/lib/mssql';
+import { emptyReaderProfile } from './empty-reader';
 
 export interface ClaimDetails {
   orderCode: string;
@@ -116,22 +117,33 @@ export async function reviewGmailClaim(id: string, matchedOrder?: { code: string
   const [result] = await runSqlJson<{ saved: boolean }>(`
 DECLARE @id uniqueidentifier = ${sqlText(id)}, @email nvarchar(80), @amount int, @saved bit = 0, @lock int;
 DECLARE @order nvarchar(100) = ${sqlText(matchedOrder?.code || '')}, @user nvarchar(100) = ${sqlText(matchedOrder?.userId || '')};
+DECLARE @existing nvarchar(100), @googleSubject varchar(255);
 BEGIN TRAN;
 EXEC @lock = sys.sp_getapplock @Resource = N'PaidGuestGmailReview', @LockMode = 'Exclusive', @LockTimeout = 3000;
 IF @lock >= 0
 BEGIN
     SELECT @email = Email, @amount = AmountVnd FROM dbo.PaidGuestGmail WITH (UPDLOCK) WHERE Id = @id AND State = 'review';
+    IF @email IS NOT NULL AND @order IS NOT NULL
+    BEGIN
+        EXEC @lock = sys.sp_getapplock @Resource = N'CarrotStoryState', @LockMode = 'Exclusive', @LockTimeout = 5000;
+        IF @lock < 0 THROW 50001, 'Reader state lock unavailable', 1;
+        SELECT @existing = UserId, @googleSubject = GoogleSubject FROM dbo.ReaderIdentities WHERE Email = @email;
+    END;
     IF @email IS NOT NULL AND (@order IS NULL OR (
-        EXISTS (SELECT 1 FROM dbo.Users WHERE Id = @user AND Role <> 'admin' AND (Pin IS NULL OR Pin IN ('', '0000', '1234')))
+        EXISTS (SELECT 1 FROM dbo.Users WHERE Id = @user AND Role = 'user' AND (Pin IS NULL OR Pin IN ('', '0000', '1234')))
         AND EXISTS (SELECT 1 FROM dbo.Orders WHERE OrderCode = @order AND UserId = @user AND Status = 'completed' AND AmountVnd = @amount AND AmountVnd > 0)
         AND NOT EXISTS (SELECT 1 FROM dbo.PaidGuestGmail WHERE State = 'approved' AND (UserId = @user OR Email = @email))
-        AND NOT EXISTS (SELECT 1 FROM dbo.ReaderIdentities WHERE Email = @email OR UserId = @user)
+        AND NOT EXISTS (SELECT 1 FROM dbo.ReaderIdentities WHERE UserId = @user)
+        AND NOT EXISTS (SELECT 1 FROM dbo.ReaderIdentityAliases WHERE PreviousUserId = @user)
+        AND (@existing IS NULL OR (@googleSubject IS NULL AND ${emptyReaderProfile}))
     ))
     BEGIN
         UPDATE dbo.PaidGuestGmail
         SET State = CASE WHEN @order IS NULL THEN 'rejected' ELSE 'approved' END,
             ReviewedAt = SYSUTCDATETIME(), UserId = @user, MatchedOrderCode = @order
         WHERE Id = @id;
+        IF @order IS NOT NULL AND @existing IS NOT NULL
+            INSERT dbo.ReaderIdentityAliases(PreviousUserId, UserId) VALUES (@existing, @user);
         SET @saved = 1;
     END;
 END;

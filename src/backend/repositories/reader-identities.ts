@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { runSqlJson, sqlText } from '@/backend/lib/mssql';
 import { findKnownLegacyGoogleId } from '@/backend/auth/legacy-reader';
+import { emptyReaderProfile } from './empty-reader';
 
 export type EmailIntent = 'login' | 'register';
 
@@ -76,17 +77,7 @@ BEGIN
         UPDATE dbo.ReaderIdentities SET GoogleSubject = COALESCE(GoogleSubject, @subject) WHERE Email = @email;
         SET @userId = @legacy;
     END
-    ELSE IF @existing LIKE 'reader-%'
-         AND NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Id = @existing AND VipUntil IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM dbo.Wallets WHERE UserId = @existing AND Balance <> 0)
-         AND NOT EXISTS (SELECT 1 FROM dbo.Orders WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.UnlockedChapters WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.ReaderCheckins WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.LuckyWheelSpins WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.ChapterTips WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.SupportConversations WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.Comments WHERE UserId = @existing)
-         AND NOT EXISTS (SELECT 1 FROM dbo.Feedbacks WHERE UserId = @existing)
+    ELSE IF ${emptyReaderProfile}
     BEGIN
         UPDATE dbo.ReaderIdentities SET UserId = @legacy, GoogleSubject = COALESCE(GoogleSubject, @subject) WHERE Email = @email;
         INSERT dbo.ReaderIdentityAliases(PreviousUserId, UserId) VALUES (@existing, @legacy);

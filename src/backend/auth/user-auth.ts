@@ -91,14 +91,20 @@ export function getAuthenticatedUserId(req: NextRequest): string | null {
   const cookieToken = req.cookies.get('user_session')?.value;
   if (cookieToken) {
     const verified = verifyUserToken(cookieToken);
-    if (verified) return db.getCanonicalReaderId(verified);
+    if (verified) return canonicalSessionReaderId(verified);
   }
 
   const headerToken = req.headers.get('x-user-token');
   if (headerToken) {
     const verified = verifyUserToken(headerToken);
-    return verified ? db.getCanonicalReaderId(verified) : null;
+    return verified ? canonicalSessionReaderId(verified) : null;
   }
 
   return null;
+}
+
+function canonicalSessionReaderId(id: string): string | null {
+  const canonical = db.getCanonicalReaderId(id);
+  // Require a new Gmail session when a recovered payment belongs to a different profile.
+  return canonical === id || db.getUserById(canonical)?.hasVerifiedContact ? canonical : null;
 }

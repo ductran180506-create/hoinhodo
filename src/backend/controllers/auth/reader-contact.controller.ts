@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { readerView, setReaderSession } from '@/backend/auth/reader-session';
+import { paidGuestGmailEnabled } from '@/backend/auth/paid-guest-access';
 import { db } from '@/backend/repositories/db';
 import { invalidateReaderEmailCode, issueReaderEmailCode, signInVerifiedReader, consumeReaderEmailCode } from '@/backend/repositories/reader-identities';
-import { createGmailCode, hashGmailCode, normalizeReaderEmail, sendGmailCode } from '@/backend/services/gmail-verification';
+import { createGmailCode, hashGmailCode, normalizeGmail, normalizeReaderEmail, sendGmailCode } from '@/backend/services/gmail-verification';
 
 export function readerEmailEnabled() {
   return Boolean(process.env.ADMIN_SECRET_KEY?.trim() && process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim());
@@ -45,6 +46,7 @@ export async function POST(req: NextRequest) {
         message: account.status === 'review' ? 'Yêu cầu khôi phục đang chờ admin đối soát.'
           : account.status === 'conflict' ? 'Email này có hai hồ sơ cần admin đối chiếu. Dữ liệu cũ vẫn được lưu.' : 'Email này chưa đăng ký.',
         requiresGmail: account.status === 'review',
+        canRequestRecovery: account.status === 'unlinked' && paidGuestGmailEnabled() && Boolean(normalizeGmail(confirmed.email)),
       }, { status: 409 });
     }
     db.refreshState();

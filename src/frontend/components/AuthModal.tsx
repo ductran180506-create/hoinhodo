@@ -20,6 +20,7 @@ export default function AuthModal() {
   const [challengeId, setChallengeId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [canRequestRecovery, setCanRequestRecovery] = useState(false);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -46,6 +47,7 @@ export default function AuthModal() {
     setLegacy(next === 'login');
     setChallengeId('');
     setError('');
+    setCanRequestRecovery(false);
   }
 
   async function submitEmail(event: FormEvent<HTMLFormElement>) {
@@ -57,6 +59,7 @@ export default function AuthModal() {
       : { action: 'send', email, intent };
     setBusy(true);
     setError('');
+    setCanRequestRecovery(false);
     try {
       const response = await fetch('/api/auth/contact', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -68,6 +71,7 @@ export default function AuthModal() {
       }
       if (!response.ok) {
         setError(result.message || 'Chưa xác minh được email.');
+        setCanRequestRecovery(result.canRequestRecovery === true);
       } else if (result.challengeId) {
         setChallengeId(result.challengeId);
       } else if (result.user) {
@@ -143,6 +147,11 @@ export default function AuthModal() {
         </div>
 
         {error && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 p-2.5 text-xs text-red-200">{error}</p>}
+        {canRequestRecovery && (
+          <button type="button" onClick={promptPaidGuestRecovery} className="text-xs text-violet-300 underline">
+            Gửi đối soát giao dịch cũ
+          </button>
+        )}
         {legacy ? (
           <form className="space-y-3" onSubmit={submitLegacy}>
             <label className="block text-xs font-medium text-zinc-300">Tài khoản
